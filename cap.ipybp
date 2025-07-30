@@ -1,0 +1,4 @@
+# Install required libraries for AutoClean AI
+!pip install pandas numpy tensorflow scikit-learn matplotlib seaborn scipy fuzzywuzzy ydata-profiling spacy textblob networkx sqlalchemy plotly
+!python -m spacy download en_core_web_sm
+!pip install --upgrade joblib  # Ensure joblib is compatible with scikit-learn
