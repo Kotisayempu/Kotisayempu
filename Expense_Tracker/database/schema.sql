@@ -1,20 +1,44 @@
-CREATE DATABASE IF NOT EXISTS expense_tracker_db;
-USE expense_tracker_db;
+-- database/schema.sql
 
-CREATE TABLE users (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    username VARCHAR(50) UNIQUE NOT NULL,
-    hashed_password VARCHAR(255) NOT NULL,
+-- -------------------------------------------------
+-- Users table (stores authentication data)
+-- -------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
+) ENGINE=InnoDB;
 
-CREATE TABLE content (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    user_id INT,
-    title VARCHAR(255),
-    content_type ENUM('text', 'image', 'file'),
-    content_body TEXT,       -- Stores text or metadata
-    file_path VARCHAR(255),  -- Stores path to file/image
+-- -------------------------------------------------
+-- Notes table (plain or rich text)
+-- -------------------------------------------------
+CREATE TABLE IF NOT EXISTS notes (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    content TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
+) ENGINE=InnoDB;
+
+-- -------------------------------------------------
+-- Files table (images, PDFs, docs, zip, etc.)
+-- -------------------------------------------------
+CREATE TABLE IF NOT EXISTS files (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT UNSIGNED NOT NULL,
+    filename VARCHAR(255) NOT NULL,
+    original_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    size BIGINT UNSIGNED NOT NULL,
+    uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- -------------------------------------------------
+-- Indexes for faster look‑ups
+-- -------------------------------------------------
+CREATE INDEX idx_user_notes ON notes(user_id);
+CREATE INDEX idx_user_files ON files(user_id);
