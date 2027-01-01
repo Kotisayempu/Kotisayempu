@@ -3,24 +3,36 @@ from typing import Optional, List
 
 class UserBase(BaseModel):
     username: str
-
-class UserCreate(UserBase):
     password: str
 
-class UserOut(UserBase):
+class UserCreate(UserBase):
+    pass
+
+class UserOut(BaseModel):
     id: int
+    username: str
+
     class Config:
         from_attributes = True
 
-class ContentCreate(BaseModel):
+class ContentBase(BaseModel):
     title: str
-    content_type: str
-    data: Optional[str] = None
+    content_type: str # 'text', 'image', 'file'
+    data: str
+
+class ContentCreate(ContentBase):
+    pass
 
 class ContentOut(BaseModel):
     id: int
     title: str
     content_type: str
-    file_path: Optional[str]
+    data: str
+    file_path: Optional[str] = None
+
     class Config:
         from_attributes = True
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
