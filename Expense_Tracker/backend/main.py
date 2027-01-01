@@ -1,120 +1,67 @@
-from contextlib import asynccontextmanager
-from typing import Optional
-
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session
+import shutil
+import os
 
-from db import init_db, get_connection
-   # backend/main.py
-   from fastapi import FastAPI
+from . import models, schemas, auth, database
 
-   app = FastAPI()
+models.Base.metadata.create_all(bind=database.engine)
 
-   @app.get("/")
-   async def root():
-       return {"message": "Expense Tracker API is alive!"}
-
-
-# ── Pydantic models ──────────────────────────────────────────────
-
-class ExpenseCreate(BaseModel):
-    title: str = Field(..., min_length=1, max_length=200)
-    amount: float = Field(..., gt=0)
-    category: str = Field(..., pattern="^(Food|Travel|Bills|Shopping|Other)$")
-    expense_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
-
-
-class ExpenseOut(BaseModel):
-    id: int
-    title: str
-    amount: float
-    category: str
-    expense_date: str
-    created_at: str
-
-
-class SummaryOut(BaseModel):
-    total_spend: float
-    total_count: int
-    by_category: dict[str, float]
-
-
-# ── Lifespan ─────────────────────────────────────────────────────
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    init_db()
-    yield
-
-
-app = FastAPI(title="Personal Expense Tracker", lifespan=lifespan)
+app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+# Serve uploaded files
+if not os.path.exists("uploads"):
+    os.makedirs("uploads")
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
-# ── Endpoints ────────────────────────────────────────────────────
+@app.post("/register")
+def register(user: schemas.UserCreate, db: Session = Depends(database.get_db)):
+    db_user = db.query(models.User).filter(models.User.username == user.username).first()
+    if db_user:
+        raise HTTPException(status_code=400, detail="Username already exists")
+    hashed_pw = auth.get_password_hash(user.password)
+    new_user = models.User(username=user.username, hashed_password=hashed_pw)
+    db.add(new_user)
+    db.commit()
+    return {"message": "User created successfully"}
 
-@app.get("/expenses", response_model=list[ExpenseOut])
-def list_expenses(category: Optional[str] = Query(None)):
-    conn = get_connection()
-    if category:
-        rows = conn.execute(
-            "SELECT * FROM expenses WHERE category = ? ORDER BY expense_date DESC, id DESC",
-            (category,),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT * FROM expenses ORDER BY expense_date DESC, id DESC"
-        ).fetchall()
-    conn.close()
-    return [dict(row) for row in rows]
+@app.post("/login")
+def login(user: schemas.UserCreate, db: Session = Depends(database.get_db)):
+    db_user = db.query(models.User).filter(models.User.username == user.username).first()
+    if not db_user or not auth.verify_password(user.password, db_user.hashed_password):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = auth.create_access_token(data={"sub": db_user.username})
+    return {"token": token, "username": db_user.username}
 
-
-@app.get("/expenses/summary", response_model=SummaryOut)
-def get_summary():
-    conn = get_connection()
-    total_row = conn.execute(
-        "SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt FROM expenses"
-    ).fetchone()
-    cat_rows = conn.execute(
-        "SELECT category, SUM(amount) AS total FROM expenses GROUP BY category"
-    ).fetchall()
-    conn.close()
-    return {
-        "total_spend": round(total_row["total"], 2),
-        "total_count": total_row["cnt"],
-        "by_category": {row["category"]: round(row["total"], 2) for row in cat_rows},
-    }
-
-
-@app.post("/expenses", response_model=ExpenseOut, status_code=201)
-def create_expense(payload: ExpenseCreate):
-    conn = get_connection()
-    cur = conn.execute(
-        "INSERT INTO expenses (title, amount, category, expense_date) VALUES (?, ?, ?, ?)",
-        (payload.title, payload.amount, payload.category, payload.expense_date),
+@app.post("/content")
+def create_content(title: str = Form(...), content_type: str = Form(...), 
+                    data: str = Form(None), file: UploadFile = File(None), 
+                    db: Session = Depends(database.get_db)):
+    file_path = None
+    if file:
+        file_path = f"uploads/{file.filename}"
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+    
+    new_content = models.Content(
+        title=title, 
+        content_type=content_type, 
+        data=data, 
+        file_path=file_path
     )
-    conn.commit()
-    expense_id = cur.lastrowid
-    row = conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
-    conn.close()
-    return dict(row)
+    db.add(new_content)
+    db.commit()
+    return {"message": "Content saved"}
 
-
-@app.delete("/expenses/{expense_id}", status_code=204)
-def delete_expense(expense_id: int):
-    conn = get_connection()
-    cur = conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
-    conn.commit()
-    if cur.rowcount == 0:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Expense not found")
-    conn.close()
-    return None
+@app.get("/content")
+def get_content(db: Session = Depends(database.get_db)):
+    return db.query(models.Content).all()
