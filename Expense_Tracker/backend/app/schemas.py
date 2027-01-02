@@ -1,38 +1,75 @@
-from pydantic import BaseModel
-from typing import Optional, List
+# backend/app/schemas.py
+from datetime import datetime
+from typing import List, Optional
 
+from pydantic import BaseModel, EmailStr, Field, validator
+
+
+# ----------------------------------------------------------------------
+# Shared (base) schemas – not exposed directly via API
+# ----------------------------------------------------------------------
 class UserBase(BaseModel):
-    username: str
-    password: str
+    email: EmailStr
+
 
 class UserCreate(UserBase):
-    pass
+    password: str = Field(..., min_length=6, max_length=128)
 
-class UserOut(BaseModel):
+
+class UserRead(UserBase):
     id: int
-    username: str
+    created_at: datetime
 
     class Config:
-        from_attributes = True
+        orm_mode = True
 
-class ContentBase(BaseModel):
-    title: str
-    content_type: str # 'text', 'image', 'file'
-    data: str
 
-class ContentCreate(ContentBase):
-    pass
-
-class ContentOut(BaseModel):
-    id: int
-    title: str
-    content_type: str
-    data: str
-    file_path: Optional[str] = None
-
-    class Config:
-        from_attributes = True
-
+# ----------------------------------------------------------------------
+# Auth token schema
+# ----------------------------------------------------------------------
 class Token(BaseModel):
     access_token: str
-    token_type: str
+    token_type: str = "bearer"
+
+
+class TokenData(BaseModel):
+    user_id: Optional[int] = None
+
+
+# ----------------------------------------------------------------------
+# Note schemas
+# ----------------------------------------------------------------------
+class NoteBase(BaseModel):
+    title: str = Field(..., max_length=255)
+    content: str = Field(..., description="HTML or markdown content")
+
+
+class NoteCreate(NoteBase):
+    pass
+
+
+class NoteRead(NoteBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True
+
+
+# ----------------------------------------------------------------------
+# File schemas
+# ----------------------------------------------------------------------
+class FileBase(BaseModel):
+    original_name: str = Field(..., max_length=255)
+    mime_type: str = Field(..., max_length=100)
+    size: int = Field(..., ge=0)
+
+
+class FileRead(FileBase):
+    id: int
+    filename: str
+    uploaded_at: datetime
+
+    class Config:
+        orm_mode = True
